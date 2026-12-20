@@ -1,0 +1,182 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String             @id @default(uuid())
+  email             String             @unique
+  passwordHash      String
+  name              String
+  role              UserRole           @default(EMPLOYEE)
+  status            UserStatus         @default(INVITED)
+  failedLoginCount  Int                @default(0)
+  lockedUntil       DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  activity          ActivityLog[]
+  uploadedVersions  DocumentVersion[]
+  ownedFolders      Folder[]           @relation("FolderOwner")
+  folderPermissions FolderPermission[]
+  refreshTokens     RefreshToken[]
+
+  @@index([email])
+}
+
+model Folder {
+  id          String             @id @default(uuid())
+  name        String
+  parentId    String?
+  path        String
+  ownerId     String
+  createdAt   DateTime           @default(now())
+  deletedAt   DateTime?
+  documents   Document[]
+  owner       User               @relation("FolderOwner", fields: [ownerId], references: [id])
+  parent      Folder?            @relation("FolderTree", fields: [parentId], references: [id])
+  children    Folder[]           @relation("FolderTree")
+  permissions FolderPermission[]
+
+  @@index([parentId])
+  @@index([path])
+}
+
+model FolderPermission {
+  id        String      @id @default(uuid())
+  folderId  String
+  userId    String?
+  role      UserRole?
+  level     AccessLevel
+  createdAt DateTime    @default(now())
+  folder    Folder      @relation(fields: [folderId], references: [id])
+  user      User?       @relation(fields: [userId], references: [id])
+
+  @@index([folderId])
+}
+
+model Document {
+  id               String            @id @default(uuid())
+  folderId         String
+  name             String
+  currentVersionId String?           @unique
+  status           DocumentStatus    @default(UPLOADING)
+  createdById      String
+  createdAt        DateTime          @default(now())
+  deletedAt        DateTime?
+  currentVersion   DocumentVersion?  @relation("CurrentVersion", fields: [currentVersionId], references: [id])
+  folder           Folder            @relation(fields: [folderId], references: [id])
+  versions         DocumentVersion[] @relation("DocumentVersions")
+
+  @@index([folderId])
+  @@index([name])
+}
+
+model DocumentVersion {
+  id            String    @id @default(uuid())
+  documentId    String
+  versionNumber Int
+  s3Key         String
+  mimeType      String
+  sizeBytes     BigInt
+  checksum      String
+  uploadedById  String
+  changeNote    String?
+  createdAt     DateTime  @default(now())
+  currentFor    Document? @relation("CurrentVersion")
+  document      Document  @relation("DocumentVersions", fields: [documentId], references: [id])
+  uploadedBy    User      @relation(fields: [uploadedById], references: [id])
+
+  @@unique([documentId, versionNumber])
+}
+
+model ActivityLog {
+  id         String         @id @default(uuid())
+  actorId    String
+  action     ActivityAction
+  targetType TargetType
+  targetId   String
+  metadata   Json?
+  createdAt  DateTime       @default(now())
+  actor      User           @relation(fields: [actorId], references: [id])
+
+  @@index([actorId])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+}
+
+model RefreshToken {
+  id           String   @id @default(uuid())
+  userId       String
+  tokenHash    String
+  familyId     String
+  revoked      Boolean  @default(false)
+  replacedById String?
+  userAgent    String?
+  ip           String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id])
+
+  @@index([familyId])
+  @@index([userId])
+}
+
+model EmailLog {
+  id        String    @id @default(uuid())
+  userId    String
+  type      String
+  payload   Json?
+  status    String
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+}
+
+enum UserRole {
+  EMPLOYEE
+  MANAGER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+enum AccessLevel {
+  VIEW
+  EDIT
+  MANAGE
+}
+
+enum DocumentStatus {
+  UPLOADING
+  SCANNING
+  AVAILABLE
+  QUARANTINED
+  FAILED
+}
+
+enum ActivityAction {
+  UPLOAD
+  DOWNLOAD
+  VIEW
+  DELETE
+  RESTORE
+  MOVE
+  RENAME
+  SHARE
+  PERMISSION_CHANGE
+  LOGIN
+  LOGIN_FAILED
+}
+
+enum TargetType {
+  FOLDER
+  DOCUMENT
+  USER
+}
